@@ -1,0 +1,34 @@
+#!/bin/bash
+# SwiftPM manifest compiler shim.
+#
+# Command Line Tools 26.x ships a stale `*.private.swiftinterface` for
+# PackageDescription that declares a nominal `SwiftVersion` type, while the
+# public interface (and libPackageDescription.dylib) use the
+# `SwiftVersion = SwiftLanguageMode` typealias. Manifest compilation therefore
+# emits an undefined symbol. We copy the ManifestAPI directory, drop the stale
+# private interfaces, and point the compiler at that sanitized copy.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+REAL_SWIFTC="${REAL_SWIFTC:-$(xcrun --find swiftc)}"
+TOOLCHAIN_USR="$(cd "$(dirname "$REAL_SWIFTC")/.." && pwd)"
+ORIGINAL_API="$TOOLCHAIN_USR/lib/swift/pm/ManifestAPI"
+FIXED_API="$ROOT/.build/manifest-api"
+
+if [[ -d "$ORIGINAL_API" && ! -f "$FIXED_API/PackageDescription.swiftmodule/arm64-apple-macos.swiftinterface" ]]; then
+    mkdir -p "$(dirname "$FIXED_API")"
+    rm -rf "$FIXED_API"
+    cp -R "$ORIGINAL_API" "$FIXED_API"
+    rm -f "$FIXED_API/PackageDescription.swiftmodule/"*.private.swiftinterface
+fi
+
+args=()
+for arg in "$@"; do
+    if [[ -d "$ORIGINAL_API" ]]; then
+        args+=("${arg//$ORIGINAL_API/$FIXED_API}")
+    else
+        args+=("$arg")
+    fi
+done
+
+exec "$REAL_SWIFTC" "${args[@]}"
